@@ -28,6 +28,8 @@ import { renderWithProviders } from "test-utils";
 import { ActiveBackendProvider } from "#/contexts/active-backend-context";
 import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
 import AgentProfilesService from "#/api/agent-profiles-service/agent-profiles-service.api";
+import SettingsService from "#/api/settings-service/settings-service.api";
+import { MOCK_DEFAULT_USER_SETTINGS } from "#/mocks/settings-handlers";
 import type {
   AppConversation,
   AppConversationStartTask,
@@ -1629,6 +1631,139 @@ describe("ConversationPanel conversation actions", () => {
       await openRowMenu(
         createMockConversation({ id: "no-sandbox", sandbox_id: null }),
       );
+
+      // Assert: the menu opened, but without the New Conversation item.
+      expect(screen.getByTestId("edit-button")).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("new-conversation-button"),
+      ).not.toBeInTheDocument();
+    });
+
+    // The local agent-server has no per-conversation sandbox (sandbox_id is
+    // always null), but it does serve the conversation's workspace. The row
+    // offers New Conversation whenever that workspace is known, and maps the
+    // two options onto the local launch path: "same" reuses the source
+    // conversation's working dir (a linked child in the same folder); "new"
+    // starts a fresh worktree from that folder. No sandboxId is sent.
+    it.each([
+      {
+        option: "new-conversation-same-workspace-button",
+        expected: {
+          workingDirOverride: "/workspace/project/OpenHands",
+          workspaceMode: "local_repo",
+          parentConversationId: "local-src",
+        },
+      },
+      {
+        option: "new-conversation-new-workspace-button",
+        expected: {
+          workingDirOverride: "/workspace/project/OpenHands",
+          workspaceMode: "new_worktree",
+          parentConversationId: undefined,
+        },
+      },
+    ])(
+      "starts a local $option conversation from the row's workspace",
+      async ({ option, expected }) => {
+        // Arrange: a local conversation with a known workspace, no sandbox.
+        // The local launch path resolves the active agent profile and the
+        // migrated settings before it calls createConversation, so stub both:
+        // a profile with no LLM ref skips the subscription-auth preflight, and
+        // migrated settings short-circuit the default-profile migration.
+        const navigate = vi.fn();
+        vi.spyOn(AgentProfilesService, "listProfiles").mockResolvedValue({
+          profiles: [
+            {
+              id: "profile-local",
+              name: "default",
+              agent_kind: "openhands",
+              llm_profile_ref: null,
+              revision: 1,
+              mcp_server_refs: null,
+            },
+          ],
+          active_agent_profile_id: "profile-local",
+        });
+        vi.spyOn(SettingsService, "getSettings").mockResolvedValue({
+          ...MOCK_DEFAULT_USER_SETTINGS,
+          default_profile_migrated: true,
+        });
+        const startTask: AppConversationStartTask = {
+          id: "local-task",
+          created_by_user_id: null,
+          status: "WORKING",
+          detail: null,
+          app_conversation_id: "local-child",
+          agent_server_url: null,
+          request: {},
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        const createSpy = vi
+          .spyOn(AgentServerConversationService, "createConversation")
+          .mockResolvedValue(startTask);
+        vi.spyOn(
+          AgentServerConversationService,
+          "searchConversations",
+        ).mockResolvedValue({
+          items: [
+            createMockConversation({
+              id: "local-src",
+              title: "Local Conversation",
+              sandbox_id: null,
+              selected_workspace: "/workspace/project/OpenHands",
+              workspace: { working_dir: "/workspace/project/OpenHands" },
+            }),
+          ],
+          next_page_id: null,
+        });
+        const user = userEvent.setup();
+        renderWithProviders(
+          <ActiveBackendProvider>
+            <RouterStub />
+          </ActiveBackendProvider>,
+          { navigation: { navigate } },
+        );
+        const [card] = await screen.findAllByTestId("conversation-card");
+
+        // Act
+        await user.click(within(card).getByTestId("ellipsis-button"));
+        await user.click(screen.getByTestId("new-conversation-button"));
+        await user.click(screen.getByTestId(option));
+
+        // Assert: the local launch reuses the source workspace; no sandboxId.
+        await waitFor(() => {
+          expect(createSpy).toHaveBeenCalledWith(
+            expect.objectContaining(expected),
+          );
+        });
+        expect(createSpy.mock.calls[0][0]).not.toHaveProperty("sandboxId");
+        await waitFor(() => {
+          expect(navigate).toHaveBeenCalledWith("/conversations/local-child");
+        });
+      },
+    );
+
+    it("offers no New Conversation item for a local conversation with no workspace", async () => {
+      // Arrange + Act: a local row the user created via "No workspace".
+      const user = userEvent.setup();
+      vi.spyOn(
+        AgentServerConversationService,
+        "searchConversations",
+      ).mockResolvedValue({
+        items: [
+          createMockConversation({
+            id: "local-no-ws",
+            sandbox_id: null,
+            selected_workspace: null,
+            workspace: null,
+          }),
+        ],
+        next_page_id: null,
+      });
+      renderConversationPanel();
+      const [card] = await screen.findAllByTestId("conversation-card");
+      await user.click(within(card).getByTestId("ellipsis-button"));
 
       // Assert: the menu opened, but without the New Conversation item.
       expect(screen.getByTestId("edit-button")).toBeInTheDocument();

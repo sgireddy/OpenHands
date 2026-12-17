@@ -93,6 +93,7 @@ import { uniqueById } from "#/utils/unique-by-id";
 import AgentServerConversationService from "#/api/conversation-service/agent-server-conversation-service.api";
 import { isEffectivelyArchivedConversation } from "#/utils/conversation-archive-status";
 import type {
+  AppConversation,
   SandboxStatus,
   SandboxWorkspace,
 } from "#/api/conversation-service/agent-server-conversation-service.types";
@@ -1092,30 +1093,48 @@ export function ConversationPanel({
     [createConversation, isCreatingConversationFlow, navigate],
   );
 
-  // Starts a conversation from the row's conversation, in its sandbox: in a
-  // workspace of its own or in the same workspace. No parent id, so it shows
-  // up in this list; no repository, because the backend takes the
-  // repositories from the source conversation.
+  // Starts a conversation from the row's conversation, reusing its environment:
+  // in a workspace of its own or in the same workspace. Works on both cloud
+  // (per-conversation sandbox) and local (the conversation's working dir).
   const handleNewConversationInSandbox = React.useCallback(
-    (
-      sandboxId: string,
-      sourceConversationId: string,
-      sandboxWorkspace: SandboxWorkspace,
-    ) => {
+    (source: AppConversation, sandboxWorkspace: SandboxWorkspace) => {
       if (isCreatingConversationRef.current) return;
-      createConversation(
-        {
-          sandboxId,
-          sourceConversationId,
-          sandboxWorkspace,
-          entryPoint: "sidebar_new_conversation_in_sandbox",
+      // Cloud conversations live in a per-conversation sandbox: start the new
+      // one inside that same sandbox and let the backend take its repositories.
+      // The local agent-server has no sandbox; it serves the conversation's
+      // workspace directly, so map the two options onto the local launch path:
+      //   "same" -> a linked child in the source's working dir (same files);
+      //   "new"  -> a fresh worktree branched from that same folder.
+      const variables =
+        source.sandbox_id != null
+          ? {
+              sandboxId: source.sandbox_id,
+              sourceConversationId: source.id,
+              sandboxWorkspace,
+              entryPoint: "sidebar_new_conversation_in_sandbox",
+            }
+          : {
+              workingDir:
+                source.selected_workspace ??
+                source.workspace?.working_dir ??
+                undefined,
+              workspaceMode:
+                sandboxWorkspace === "same"
+                  ? ("local_repo" as const)
+                  : ("new_worktree" as const),
+              // A same-workspace launch links to the source as its parent (the
+              // agent-server requires the parent share the working dir). A new
+              // worktree is a different dir, so it stays an unlinked top-level
+              // conversation.
+              parentConversationId:
+                sandboxWorkspace === "same" ? source.id : undefined,
+              entryPoint: "sidebar_new_conversation_in_sandbox",
+            };
+      createConversation(variables, {
+        onSuccess: (data) => {
+          navigate(`/conversations/${data.conversation_id}`);
         },
-        {
-          onSuccess: (data) => {
-            navigate(`/conversations/${data.conversation_id}`);
-          },
-        },
-      );
+      });
     },
     [createConversation, navigate],
   );

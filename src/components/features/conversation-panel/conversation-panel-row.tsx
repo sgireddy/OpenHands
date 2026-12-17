@@ -43,8 +43,7 @@ interface ConversationPanelRowProps {
   handleUnarchiveProject: (id: string) => void;
   handleStopConversation: (id: string) => void;
   handleNewConversationInSandbox: (
-    sandboxId: string,
-    sourceConversationId: string,
+    source: AppConversation,
     sandboxWorkspace: SandboxWorkspace,
   ) => void;
   handleEditTags: (id: string) => void;
@@ -96,7 +95,16 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
   const turnIntoProject = isArchived
     ? undefined
     : turnIntoProjectCommand(conversation);
-  const sandboxId = conversation.sandbox_id;
+  // The row can start a new conversation from this one's environment when that
+  // environment is known: a cloud sandbox (`sandbox_id`), or a local workspace
+  // (`selected_workspace` / the runtime `working_dir`). Local conversations
+  // never carry a `sandbox_id`, so without the workspace fallback the option
+  // would be cloud-only.
+  const reusableEnvironment =
+    conversation.sandbox_id ??
+    conversation.selected_workspace ??
+    conversation.workspace?.working_dir ??
+    null;
   return (
     <Tooltip
       placement={isInMobileDrawer ? "bottom-start" : "right-start"}
@@ -174,14 +182,10 @@ export const ConversationPanelRow = React.memo(function ConversationPanelRow({
           }
           onStop={() => handleStopConversation(conversation.id)}
           onNewConversationInSandbox={
-            sandboxId &&
+            reusableEnvironment &&
             !isRuntimeUnavailableSandboxStatus(conversation.sandbox_status)
               ? (sandboxWorkspace) =>
-                  handleNewConversationInSandbox(
-                    sandboxId,
-                    conversation.id,
-                    sandboxWorkspace,
-                  )
+                  handleNewConversationInSandbox(conversation, sandboxWorkspace)
               : undefined
           }
           onEditTags={
