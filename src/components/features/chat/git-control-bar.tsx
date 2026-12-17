@@ -206,38 +206,28 @@ export function GitControlBar() {
     );
   };
 
-  // Local backends never use the remote-repo "Connect Repo" CTA, so suppress the
-  // empty-state button there. A repo or workspace label inferred from local git
-  // metadata is still informational and stays visible.
-  const showRepoButton =
-    !isLocalBackend || !!selectedRepository || !!workspaceName;
-  // On a local backend the informational pill (e.g. workspace name, or a repo
-  // detected without a recognized provider) should not open the remote-repo
-  // modal — that flow is cloud-only. Disable the button in that case so the
-  // click is a no-op. Linkable repos render as <a> and ignore `disabled`.
-  const isRepoButtonInert = isLocalBackend && !hasRepository;
+  // A local workspace-name pill (a folder with no recognized git provider) is
+  // informational only and must not open the remote-repo modal, so it stays
+  // inert. The empty-state Connect Repo CTA and cloud repos remain clickable;
+  // linkable repos render as <a> and ignore `disabled`.
+  const isRepoButtonInert = isLocalBackend && !hasRepository && !!workspaceName;
 
-  // True when the bar will render at least one chip (cloud always shows
-  // "Open Repository"; local needs a repo or a workspace name; a selected
-  // branch also counts). When false, the bar has nothing to show — return
-  // null so the wrapper above collapses to its natural padding instead of
-  // leaving an empty DOM node below the chat input.
-  const hasAnyContent = showRepoButton || !!selectedBranch;
-  if (!hasAnyContent) return null;
-
+  // Customization: the Connect Repo button always renders. The local backend
+  // already serves the git routes the Connect Repo modal uses
+  // (`/api/git/repositories/search`, clone over HTTPS with a configured
+  // provider token), so local backends get the empty-state "Connect Repo" CTA
+  // too — not just cloud, which always showed it.
   return (
     <div className="flex flex-row items-center">
       <div className="flex flex-row gap-2.5 items-center overflow-x-auto flex-nowrap relative scrollbar-hide">
-        {showRepoButton ? (
-          <GitControlBarRepoButton
-            selectedRepository={selectedRepository}
-            gitProvider={gitProvider}
-            workspaceName={workspaceName}
-            onClick={() => setIsOpenRepoModalOpen(true)}
-            disabled={!isConversationReady || isRepoButtonInert}
-            providerHost={providerHost}
-          />
-        ) : null}
+        <GitControlBarRepoButton
+          selectedRepository={selectedRepository}
+          gitProvider={gitProvider}
+          workspaceName={workspaceName}
+          onClick={() => setIsOpenRepoModalOpen(true)}
+          disabled={!isConversationReady || isRepoButtonInert}
+          providerHost={providerHost}
+        />
 
         {selectedBranch ? (
           <GitControlBarBranchButton

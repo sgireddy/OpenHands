@@ -179,14 +179,18 @@ describe("GitControlBar repo button visibility", () => {
     vi.mocked(getStoredConversationMetadata).mockReturnValue(null);
   });
 
-  it("hides the repo button on a local backend with no repository or workspace name", () => {
+  it("shows an enabled Connect Repo button on a local backend with no repository or workspace name", () => {
+    // Customization: the local backend serves the git routes the modal uses,
+    // so the empty-state Connect Repo CTA is offered — and clickable — on local
+    // too, not just cloud.
     vi.mocked(useActiveBackend).mockReturnValue(makeBackend("local"));
 
     renderWithProviders(<GitControlBar />);
 
-    expect(
-      screen.queryByTestId("git-control-bar-repo-button"),
-    ).not.toBeInTheDocument();
+    const button = screen.getByTestId("git-control-bar-repo-button");
+    expect(button).toBeInTheDocument();
+    // Not inert: clicking opens the repo modal rather than being a no-op.
+    expect(button).toHaveAttribute("data-disabled", "false");
   });
 
   it("shows the repo button on a cloud backend with no repository connected", () => {
