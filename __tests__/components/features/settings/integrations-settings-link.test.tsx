@@ -18,6 +18,14 @@ const cloudBackend: Backend = {
   kind: "cloud",
 };
 
+const localBackend: Backend = {
+  id: "local-1",
+  name: "Local",
+  host: "http://localhost:3000",
+  apiKey: "token",
+  kind: "local",
+};
+
 function renderWithProviders() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -90,5 +98,20 @@ describe("IntegrationsSettingsLink", () => {
       "href",
       "https://app.all-hands.dev/settings/integrations",
     );
+  });
+
+  it("links a local backend to the in-app Integrations (MCP) page, opened in the same tab", () => {
+    // Arrange — the local backend serves git itself, so Integrations points at
+    // the in-app marketplace route instead of a hosted cloud page.
+    setRegisteredBackends([localBackend]);
+    setActiveSelection({ backendId: localBackend.id });
+
+    // Act
+    renderWithProviders();
+
+    // Assert — an internal navigation to /mcp (no new-tab/external semantics).
+    const link = screen.getByTestId("settings-integrations-link");
+    expect(link).toHaveAttribute("href", "/mcp");
+    expect(link).not.toHaveAttribute("target");
   });
 });
